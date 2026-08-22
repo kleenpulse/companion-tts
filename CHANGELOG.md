@@ -10,6 +10,8 @@ commits, and tags.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-08-22
+
 ### Changed
 
 - Fresh installs now default to a quieter companion: Prose and Tool blurbs
