@@ -51,7 +51,7 @@ pub struct Features {
 
 impl Default for Features {
     fn default() -> Self {
-        Self { prose: true, blurbs: true, errors: true, chime: true, attention: true }
+        Self { prose: false, blurbs: false, errors: true, chime: true, attention: true }
     }
 }
 

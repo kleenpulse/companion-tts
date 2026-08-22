@@ -10,6 +10,13 @@ commits, and tags.
 
 ## [Unreleased]
 
+### Changed
+
+- Fresh installs now default to a quieter companion: Prose and Tool blurbs
+  start off; Errors, Chime, and Attention stay on. Existing settings files
+  are untouched — only first-run (or missing) settings pick up the new
+  defaults.
+
 ## [0.6.0] - 2026-08-14
 
 ### Added
