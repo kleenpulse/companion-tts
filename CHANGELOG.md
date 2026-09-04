@@ -10,6 +10,19 @@ commits, and tags.
 
 ## [Unreleased]
 
+### Fixed
+
+- The installed app no longer aborts on launch (Windows exception
+  `0xc0000409`). Tauri creates the static windows before the setup hook
+  runs, and the bundled frontend's first `get_settings` call landed in that
+  gap, before any state was registered — a panic inside a WebView2 callback
+  that cannot unwind. All managed state is now registered before the event
+  loop starts. Dev builds only escaped because the page loads from
+  localhost, slower than the setup hook.
+- The installer now installs per-machine: it asks for elevation (UAC) up
+  front and defaults to Program Files, instead of failing partway unless
+  launched as administrator.
+
 ## [0.6.1] - 2026-08-22
 
 ### Changed

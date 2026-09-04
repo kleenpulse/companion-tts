@@ -17,7 +17,7 @@ use tauri::Manager;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // Single-instance MUST be first: a second launch focuses the existing FAB.
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
             // Focus whichever face of the companion is currently showing.
@@ -39,31 +39,13 @@ pub fn run() {
         ))
         .setup(|app| {
             let handle = app.handle().clone();
-
-            // espeak-ng (piper phonemization) finds its data via this env var —
-            // point it at the bundled copy before anything can synthesize.
-            if let Ok(res_dir) = handle.path().resource_dir() {
-                // resource_dir comes back as an extended-length path (\\?\D:\…).
-                // Rust fs is fine with it; espeak-ng's C fopen is NOT — the
-                // prefix disables normalization and its '/'-joined subpaths
-                // stop resolving. Hand the C side a plain path.
-                let data_parent = res_dir.join("resources");
-                let plain = data_parent
-                    .to_string_lossy()
-                    .trim_start_matches(r"\\?\")
-                    .to_string();
-                eprintln!(
-                    "[piper] espeak data parent: {plain} (espeak-ng-data exists: {})",
-                    data_parent.join("espeak-ng-data").exists()
-                );
-                std::env::set_var(piper_tts::ESPEAK_DATA_ENV, plain);
-            }
-
-            let loaded = settings::load(&handle);
-            app.manage(settings::SettingsState(std::sync::Mutex::new(loaded.clone())));
-            app.manage(synth::SynthState::default());
-            app.manage(sessions::SessionsState::default());
-            app.manage(shortcuts::ShortcutBindings::default());
+            // State was managed before `run` (see below) — read, don't load.
+            let loaded = handle
+                .state::<settings::SettingsState>()
+                .0
+                .lock()
+                .unwrap()
+                .clone();
 
             windows::restore_fab_position(&handle);
             windows::apply_fab_scale(&handle, loaded.fab_scale);
@@ -104,6 +86,43 @@ pub fn run() {
             attention::attention_hook_status,
             attention::install_attention_hook,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running companion-tts");
+        .build(tauri::generate_context!())
+        .expect("error while building companion-tts");
+
+    // Managed state MUST exist before `run`: that is where Tauri creates the
+    // static windows from tauri.conf.json, and the bundled frontend fires
+    // `get_settings` while the webview is still being built — the release
+    // build serves it from memory and wins that race every time (dev only
+    // escaped because localhost:1420 is slower than the setup hook). A
+    // command that hits `state()` before `manage()` panics inside a WebView2
+    // callback, which cannot unwind, so the installed exe aborted on launch
+    // with 0xc0000409. `build` creates no windows; this is the safe gap.
+    let handle = app.handle().clone();
+
+    // espeak-ng (piper phonemization) finds its data via this env var —
+    // point it at the bundled copy before anything can synthesize.
+    if let Ok(res_dir) = handle.path().resource_dir() {
+        // resource_dir comes back as an extended-length path (\\?\D:\…).
+        // Rust fs is fine with it; espeak-ng's C fopen is NOT — the
+        // prefix disables normalization and its '/'-joined subpaths
+        // stop resolving. Hand the C side a plain path.
+        let data_parent = res_dir.join("resources");
+        let plain = data_parent
+            .to_string_lossy()
+            .trim_start_matches(r"\\?\")
+            .to_string();
+        eprintln!(
+            "[piper] espeak data parent: {plain} (espeak-ng-data exists: {})",
+            data_parent.join("espeak-ng-data").exists()
+        );
+        std::env::set_var(piper_tts::ESPEAK_DATA_ENV, plain);
+    }
+
+    let loaded = settings::load(&handle);
+    app.manage(settings::SettingsState(std::sync::Mutex::new(loaded)));
+    app.manage(synth::SynthState::default());
+    app.manage(sessions::SessionsState::default());
+    app.manage(shortcuts::ShortcutBindings::default());
+
+    app.run(|_app, _event| {});
 }
