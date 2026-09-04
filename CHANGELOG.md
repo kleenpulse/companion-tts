@@ -10,6 +10,8 @@ commits, and tags.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-09-04
+
 ### Fixed
 
 - The installed app no longer aborts on launch (Windows exception
