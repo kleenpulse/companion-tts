@@ -40,6 +40,11 @@ jobs:
       - uses: ilammy/msvc-dev-cmd@v1
       - name: Point bindgen at the runner's LLVM
         run: echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+      # ort-sys's build script symlinks the ONNX Runtime DLLs into target/debug,
+      # then examples/ and deps/. Runners can symlink, so it reaches examples/,
+      # which a cold target dir lacks, and its copy fallback panics (NotFound).
+      - name: Pre-create ort-sys dylib dirs
+        run: New-Item -ItemType Directory -Force -Path target/debug/examples, target/debug/deps | Out-Null
       - run: cargo test
 
   # Phase 0 of macOS/Linux support: prove the crate COMPILES off-Windows.
