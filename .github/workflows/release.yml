@@ -9,7 +9,9 @@ on:
 
 jobs:
   build:
-    runs-on: windows-latest
+    # Pinned with ci.yml's cargo test job: the Piper native deps (espeak-rs-sys,
+    # ort-sys) don't build on windows-latest's windows-2025-vs2026 image.
+    runs-on: windows-2022
     permissions:
       contents: write
     steps:
