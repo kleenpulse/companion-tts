@@ -10,6 +10,8 @@ commits, and tags.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-03
+
 ### Added
 
 - **Fish Audio** as a fifth TTS provider, slotted after Mistral in the
