@@ -224,6 +224,11 @@ pub fn ensure_hook(app: &AppHandle) -> Result<bool, String> {
         }
     }
 
+    // At boot this runs before the watcher creates ~/.claude/projects, so on a
+    // machine where Claude Code has not run yet the directory is still missing.
+    if let Some(dir) = settings_path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
     let pretty = serde_json::to_string_pretty(&root).map_err(|e| e.to_string())?;
     std::fs::write(&settings_path, pretty).map_err(|e| e.to_string())?;
     eprintln!(

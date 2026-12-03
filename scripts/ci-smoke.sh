@@ -58,6 +58,12 @@ shot "$OUT/screen.png" || echo "screenshot unavailable on this runner"
 grep -q "espeak-ng-data exists: true" "$OUT/app.log" \
   || fail "bundled espeak-ng data did not resolve"
 
+# The runner has no ~/.claude, so this also covers a first run before Claude
+# Code has ever started: the install must work on the first attempt.
+if grep -q "hook install failed" "$OUT/app.log"; then
+  fail "the attention hook install reported an error"
+fi
+
 SETTINGS="$HOME/.claude/settings.json"
 [ -f "$SETTINGS" ] || fail "the attention hook was not installed ($SETTINGS missing)"
 cp "$SETTINGS" "$OUT/claude-settings.json"

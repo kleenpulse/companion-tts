@@ -29,6 +29,13 @@ commits, and tags.
   startup once it passes 1 MB. It only ever held history that is never
   spoken again.
 
+### Fixed
+
+- Attention alerts now install their Claude Code hooks on the very first
+  launch even when Claude Code has never run on the machine (no `~/.claude`
+  folder yet). Before, that first install failed quietly and only a later
+  settings change repaired it.
+
 ## [0.7.0] - 2026-12-03
 
 ### Added
