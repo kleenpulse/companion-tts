@@ -29,9 +29,6 @@ jobs:
       - name: Point bindgen at the runner's LLVM
         run: echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
       - run: npm ci
-      # See ci.yml: ort-sys panics on a cold target dir without these.
-      - name: Pre-create ort-sys dylib dirs
-        run: New-Item -ItemType Directory -Force -Path src-tauri/target/release/examples, src-tauri/target/release/deps | Out-Null
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
