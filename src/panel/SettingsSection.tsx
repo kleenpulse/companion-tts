@@ -22,7 +22,7 @@ const ATTENTION_DELAYS = [
 
 export function SettingsSection() {
   const { settings, envKeys, saveSettings, refreshProviders } = usePanelStore();
-  const [draft, setDraft] = useState<{ elevenlabs?: string; mistral?: string }>({});
+  const [draft, setDraft] = useState<Partial<Record<CloudProviderId, string>>>({});
   const [hookInstalled, setHookInstalled] = useState<boolean | null>(null);
   const [fabScaleDraft, setFabScaleDraft] = useState<number | null>(null);
   const fabScaleCommit = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -75,10 +75,16 @@ export function SettingsSection() {
         General
       </div>
       <div className="flex flex-col gap-2 px-3 pb-2.5">
-          {(["elevenlabs", "mistral"] as const).map((id) => (
+          {(
+            [
+              ["elevenlabs", "ElevenLabs key"],
+              ["mistral", "Mistral key"],
+              ["fish", "Fish Audio key"],
+            ] as const
+          ).map(([id, label]) => (
             <label key={id} className="block">
               <span className="flex items-center gap-1.5 font-display text-[9px] uppercase tracking-[0.15em] text-ink-mute">
-                {id === "elevenlabs" ? "ElevenLabs key" : "Mistral key"}
+                {label}
                 {envKeys?.[id] && (
                   <span className="rounded-sm border border-accent/40 bg-accent/10 px-1 text-[8px] text-accent">
                     env

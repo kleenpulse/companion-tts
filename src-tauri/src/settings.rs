@@ -9,11 +9,12 @@ use tauri::{AppHandle, Emitter, Manager};
 pub struct Keys {
     pub elevenlabs: String,
     pub mistral: String,
+    pub fish: String,
 }
 
 impl Default for Keys {
     fn default() -> Self {
-        Self { elevenlabs: String::new(), mistral: String::new() }
+        Self { elevenlabs: String::new(), mistral: String::new(), fish: String::new() }
     }
 }
 
@@ -22,6 +23,8 @@ impl Default for Keys {
 pub struct Voices {
     pub elevenlabs: String,
     pub mistral: String,
+    /// fish.audio voice model id (`reference_id`); empty = Fish's default voice.
+    pub fish: String,
     /// WinRT voice Id (or DisplayName); empty = system default voice.
     pub windows: String,
     /// Piper voice id (e.g. "en_GB-alba-medium"); empty = none downloaded yet.
@@ -33,6 +36,7 @@ impl Default for Voices {
         Self {
             elevenlabs: "EXAVITQu4vr4xnSDxMaL".into(), // Sarah
             mistral: "gb_jane_neutral".into(),
+            fish: String::new(),
             windows: String::new(),
             piper: String::new(),
         }
@@ -170,6 +174,7 @@ impl Default for Settings {
             provider_order: vec![
                 "elevenlabs".into(),
                 "mistral".into(),
+                "fish".into(),
                 "piper".into(),
                 "windows".into(),
             ],
@@ -202,6 +207,7 @@ impl Default for Settings {
 pub struct EnvKeys {
     pub elevenlabs: bool,
     pub mistral: bool,
+    pub fish: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -261,6 +267,7 @@ fn read_settings_file(path: &Path) -> Settings {
 /// (window sizing, the frontend CSS transform) meets an out-of-range value.
 pub fn sanitize(settings: &mut Settings) {
     ensure_local_providers(&mut settings.provider_order);
+    ensure_fish_provider(&mut settings.provider_order);
     // The UI range is L1..L10 = 0.75..=3.0 (format.ts fabLevelToScale).
     // f64::clamp panics on NaN — guard first.
     if !settings.fab_scale.is_finite() {
@@ -301,6 +308,21 @@ pub fn ensure_local_providers(order: &mut Vec<String>) {
     }
 }
 
+/// Migration: installs predating Fish Audio gain it right after their last
+/// existing cloud provider (or at the end) — never at the head, so the
+/// user's chosen primary is untouched.
+pub fn ensure_fish_provider(order: &mut Vec<String>) {
+    if order.iter().any(|p| p == "fish") {
+        return;
+    }
+    let at = order
+        .iter()
+        .rposition(|p| p == "elevenlabs" || p == "mistral")
+        .map(|i| i + 1)
+        .unwrap_or(order.len());
+    order.insert(at, "fish".into());
+}
+
 pub fn save(app: &AppHandle, settings: &Settings) {
     if let Err(e) = write_settings_file(&settings_path(app), settings) {
         eprintln!("[settings] save failed: {e}");
@@ -333,7 +355,7 @@ fn write_settings_file(path: &Path, settings: &Settings) -> Result<(), String> {
 /// Overlay env-var keys on top of stored keys (env fills blanks, never overrides).
 pub fn merged(settings: &Settings) -> (Settings, EnvKeys) {
     let mut s = settings.clone();
-    let mut env_keys = EnvKeys { elevenlabs: false, mistral: false };
+    let mut env_keys = EnvKeys { elevenlabs: false, mistral: false, fish: false };
     if s.keys.elevenlabs.trim().is_empty() {
         if let Ok(v) = std::env::var("ELEVEN_LABS") {
             if !v.trim().is_empty() {
@@ -347,6 +369,14 @@ pub fn merged(settings: &Settings) -> (Settings, EnvKeys) {
             if !v.trim().is_empty() {
                 s.keys.mistral = v;
                 env_keys.mistral = true;
+            }
+        }
+    }
+    if s.keys.fish.trim().is_empty() {
+        if let Ok(v) = std::env::var("FISH_AUDIO") {
+            if !v.trim().is_empty() {
+                s.keys.fish = v;
+                env_keys.fish = true;
             }
         }
     }
@@ -634,6 +664,40 @@ mod tests {
     }
 
     #[test]
+    fn fish_migration_slots_after_last_cloud_provider() {
+        let mut order: Vec<String> =
+            ["elevenlabs", "mistral", "piper", "windows"].map(String::from).to_vec();
+        ensure_fish_provider(&mut order);
+        assert_eq!(order, ["elevenlabs", "mistral", "fish", "piper", "windows"]);
+        // Idempotent.
+        ensure_fish_provider(&mut order);
+        assert_eq!(order, ["elevenlabs", "mistral", "fish", "piper", "windows"]);
+
+        // A local primary stays primary.
+        let mut order: Vec<String> = ["piper", "windows"].map(String::from).to_vec();
+        ensure_fish_provider(&mut order);
+        assert_eq!(order, ["piper", "windows", "fish"]);
+    }
+
+    #[test]
+    fn sanitize_gives_old_settings_fish_and_an_empty_fish_voice() {
+        let raw = r#"{"providerOrder":["mistral","elevenlabs","piper","windows"],"keys":{"elevenlabs":"k"}}"#;
+        let mut s: Settings = serde_json::from_str(raw).unwrap();
+        sanitize(&mut s);
+        assert_eq!(s.provider_order, ["mistral", "elevenlabs", "fish", "piper", "windows"]);
+        assert_eq!(s.keys.fish, "");
+        assert_eq!(s.voices.fish, "");
+    }
+
+    #[test]
+    fn fish_key_change_resets_breaker() {
+        let prev = Settings::default();
+        let mut next = prev.clone();
+        next.keys.fish = "new".into();
+        assert!(breaker_should_reset(&prev, &next));
+    }
+
+    #[test]
     fn migration_is_idempotent() {
         let mut order = vec![
             "windows".to_string(),
@@ -790,6 +854,7 @@ mod tests {
 fn breaker_should_reset(prev: &Settings, next: &Settings) -> bool {
     prev.keys.elevenlabs != next.keys.elevenlabs
         || prev.keys.mistral != next.keys.mistral
+        || prev.keys.fish != next.keys.fish
         || prev.provider_order != next.provider_order
 }
 
@@ -804,6 +869,11 @@ pub fn set_settings(app: AppHandle, mut settings: Settings) -> Result<SettingsPa
     if let Ok(v) = std::env::var("MISTRAL_API_KEY") {
         if settings.keys.mistral == v {
             settings.keys.mistral = String::new();
+        }
+    }
+    if let Ok(v) = std::env::var("FISH_AUDIO") {
+        if settings.keys.fish == v {
+            settings.keys.fish = String::new();
         }
     }
 

@@ -110,13 +110,28 @@ describe("voice-switch announcement", () => {
       settings: defaultTestSettings({
         providerOrder: ["mistral", "elevenlabs", "piper", "windows"],
       }),
-      envKeys: { elevenlabs: false, mistral: false },
+      envKeys: { elevenlabs: false, mistral: false, fish: false },
       plannedProvider: "mistral",
     });
     await h.settle();
 
     expect(h.followed()).toBeUndefined();
     expect(h.spokenTexts()).toContain("voice switched to mistral.");
+  });
+
+  it("announces fish by its full name", async () => {
+    h = await bootHarness();
+
+    h.io.push.settingsUpdated({
+      settings: defaultTestSettings({
+        providerOrder: ["fish", "elevenlabs", "mistral", "piper", "windows"],
+      }),
+      envKeys: { elevenlabs: false, mistral: false, fish: true },
+      plannedProvider: "fish",
+    });
+    await h.settle();
+
+    expect(h.spokenTexts()).toContain("voice switched to fish audio.");
   });
 
   it("forgets the last-used voice on a primary flip", async () => {
@@ -134,7 +149,7 @@ describe("voice-switch announcement", () => {
       settings: defaultTestSettings({
         providerOrder: ["elevenlabs", "mistral", "piper", "windows"],
       }),
-      envKeys: { elevenlabs: false, mistral: false },
+      envKeys: { elevenlabs: false, mistral: false, fish: false },
       plannedProvider: "elevenlabs",
     });
     await h.settle();
@@ -154,8 +169,8 @@ describe("voice-switch announcement", () => {
 
     // Same providerOrder, new key — only the plan head moves.
     h.io.push.settingsUpdated({
-      settings: defaultTestSettings({ keys: { elevenlabs: "sk_new", mistral: "" } }),
-      envKeys: { elevenlabs: false, mistral: false },
+      settings: defaultTestSettings({ keys: { elevenlabs: "sk_new", mistral: "", fish: "" } }),
+      envKeys: { elevenlabs: false, mistral: false, fish: false },
       plannedProvider: "elevenlabs",
     });
     await h.settle();
@@ -174,7 +189,7 @@ describe("voice-switch announcement", () => {
     h = await bootHarness();
     h.io.push.settingsUpdated({
       settings: defaultTestSettings({ fabScale: 2 }),
-      envKeys: { elevenlabs: false, mistral: false },
+      envKeys: { elevenlabs: false, mistral: false, fish: false },
       plannedProvider: "windows",
     });
     await h.settle();
@@ -184,8 +199,8 @@ describe("voice-switch announcement", () => {
   it("announces the actual fallback when synthesis lands elsewhere, once", async () => {
     h = await bootHarness();
     h.io.push.settingsUpdated({
-      settings: defaultTestSettings({ keys: { elevenlabs: "sk_bad", mistral: "" } }),
-      envKeys: { elevenlabs: false, mistral: false },
+      settings: defaultTestSettings({ keys: { elevenlabs: "sk_bad", mistral: "", fish: "" } }),
+      envKeys: { elevenlabs: false, mistral: false, fish: false },
       plannedProvider: "elevenlabs",
     });
     await h.settle();
@@ -209,7 +224,7 @@ describe("voice-switch announcement", () => {
     h.cmd({ cmd: "toggle-mute" });
     h.io.push.settingsUpdated({
       settings: defaultTestSettings(),
-      envKeys: { elevenlabs: false, mistral: false },
+      envKeys: { elevenlabs: false, mistral: false, fish: false },
       plannedProvider: "piper",
     });
     await h.settle();
@@ -227,7 +242,7 @@ describe("voice-switch announcement", () => {
     h = await bootHarness({ settings: { features: noBlurbs } });
     h.io.push.settingsUpdated({
       settings: defaultTestSettings({ features: noBlurbs }),
-      envKeys: { elevenlabs: false, mistral: false },
+      envKeys: { elevenlabs: false, mistral: false, fish: false },
       plannedProvider: "mistral",
     });
     await h.settle();
@@ -246,6 +261,13 @@ describe("provider boost", () => {
 
     h.io.push.synthUsed("piper");
     expect(h.player.providerBoost).toEqual({ rate: 1, gain: 1 });
+  });
+
+  it("speeds fish without lifting its gain", async () => {
+    h = await bootHarness();
+    h.io.push.synthUsed("fish");
+    expect(h.player.providerBoost.rate).toBeCloseTo(1.15);
+    expect(h.player.providerBoost.gain).toBe(1);
   });
 });
 

@@ -19,6 +19,20 @@ import type {
 import { usePanelStore } from "./panelStore";
 import { PillTabs } from "./PillTabs";
 
+/** Env var that can supply each cloud key — named in the "needs setup" banner. */
+const KEY_ENV: Record<CloudProviderId, string> = {
+  elevenlabs: "ELEVEN_LABS",
+  mistral: "MISTRAL_API_KEY",
+  fish: "FISH_AUDIO",
+};
+
+/** Cloud voice inputs. Fish alone accepts empty: it means Fish's default voice. */
+const VOICE_FIELDS: { id: CloudProviderId; label: string; wide?: boolean; placeholder?: string }[] = [
+  { id: "elevenlabs", label: "11L voice id" },
+  { id: "mistral", label: "Voxtral voice" },
+  { id: "fish", label: "Fish voice id", wide: true, placeholder: "default voice · paste a fish.audio model id" },
+];
+
 /** Springs overshoot; the scrub must not. */
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
@@ -27,7 +41,7 @@ export function ProviderCard() {
     usePanelStore();
   /** Rejection shake for a pill picked while its provider can't serve. */
   const [shake, setShake] = useState<{ value: ProviderId; key: number } | null>(null);
-  const [voices, setVoices] = useState<{ elevenlabs?: string; mistral?: string }>({});
+  const [voices, setVoices] = useState<Partial<Record<CloudProviderId, string>>>({});
   const [winVoices, setWinVoices] = useState<WindowsVoice[]>([]);
   const [piperVoices, setPiperVoices] = useState<PiperVoiceInfo[]>([]);
   /** Voice picked from the dropdown that is still downloading — activated on "done". */
@@ -128,7 +142,8 @@ export function ProviderCard() {
 
   const commitVoice = (id: CloudProviderId) => {
     const v = voices[id]?.trim();
-    if (!v || v === settings.voices[id]) return;
+    if (v === undefined || v === settings.voices[id]) return;
+    if (!v && id !== "fish") return;
     void saveSettings({ voices: { ...settings.voices, [id]: v } });
   };
 
@@ -166,6 +181,7 @@ export function ProviderCard() {
               options={[
                 { value: "elevenlabs", label: "ElevenLabs" },
                 { value: "mistral", label: "Mistral" },
+                { value: "fish", label: "Fish" },
                 { value: "piper", label: "Piper" },
                 { value: "windows", label: "On-device" },
               ]}
@@ -193,19 +209,19 @@ export function ProviderCard() {
                       ? primary === "piper"
                         ? "No voice downloaded — pick one from the Piper voice list below."
                         : `No API key — add one under General, or set the ${
-                            primary === "elevenlabs" ? "ELEVEN_LABS" : "MISTRAL_API_KEY"
+                            KEY_ENV[primary as CloudProviderId]
                           } env var. Speaking with ${effective} meanwhile.`
-                      : `The API rejected the key — re-save it under General to retry. Speaking with ${effective} meanwhile.`}
+                      : `The API rejected the key or the account has no credit — re-save the key under General to retry. Speaking with ${effective} meanwhile.`}
                   </p>
                 </div>
               </motion.div>
             )}
           </AnimatePresence>
           <div className="mt-1.5 grid grid-cols-2 gap-2">
-            {(["elevenlabs", "mistral"] as const).map((id) => (
-              <label key={id} className="block min-w-0">
+            {VOICE_FIELDS.map(({ id, label, wide, placeholder }) => (
+              <label key={id} className={`block min-w-0 ${wide ? "col-span-2" : ""}`}>
                 <span className="flex items-center gap-1.5 font-display text-[9px] uppercase tracking-[0.15em] text-ink-mute">
-                  {id === "elevenlabs" ? "11L voice id" : "Voxtral voice"}
+                  {label}
                   {failed(id) && (
                     <span className="rounded-sm border border-danger/40 bg-danger/10 px-1 text-[8px] text-danger">
                       unavailable
@@ -214,6 +230,7 @@ export function ProviderCard() {
                 </span>
                 <input
                   defaultValue={settings.voices[id]}
+                  placeholder={placeholder}
                   onChange={(e) => setVoices((v) => ({ ...v, [id]: e.target.value }))}
                   onBlur={() => commitVoice(id)}
                   onKeyDown={(e) => {

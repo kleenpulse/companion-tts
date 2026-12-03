@@ -10,6 +10,17 @@ commits, and tags.
 
 ## [Unreleased]
 
+### Added
+
+- **Fish Audio** as a fifth TTS provider, slotted after Mistral in the
+  fallback chain (existing provider orders gain it after their last cloud
+  provider; your primary is untouched). Uses `s3-pro-free`, Fish's $0
+  fair-use tier of S3 Pro, so its characters stay off the monthly cost
+  meter. Add the key under General or via the `FISH_AUDIO` env var; the
+  voice field takes a fish.audio voice model id, or stays empty for Fish's
+  default voice. A `402` (no API credit) trips the provider like a rejected
+  key until the key is re-saved.
+
 ## [0.6.2] - 2026-09-04
 
 ### Fixed

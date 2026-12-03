@@ -9,6 +9,10 @@ const ELEVEN_MODEL: &str = "eleven_flash_v2_5";
 const ELEVEN_FORMAT: &str = "mp3_44100_128";
 const MISTRAL_MODEL: &str = "voxtral-mini-tts-2603";
 const MISTRAL_FORMAT: &str = "mp3";
+/// Fish Audio's free tier of S3 Pro: same model as `s3-pro`, $0 under
+/// fair-use limits. Paid `s3-pro` answers 402 without API credit.
+const FISH_MODEL: &str = "s3-pro-free";
+const FISH_FORMAT: &str = "mp3";
 const TIMEOUT: Duration = Duration::from_secs(20);
 /// This many consecutive primary failures (with the fallback succeeding)
 /// promotes the fallback to primary — the UI then tells the truth.
@@ -138,6 +142,56 @@ async fn synth_mistral(
     }
 }
 
+async fn synth_fish(
+    client: &reqwest::Client,
+    key: &str,
+    voice: &str,
+    text: &str,
+) -> Result<Vec<u8>, SynthError> {
+    let mut body = serde_json::json!({
+        "text": text,
+        "format": FISH_FORMAT,
+        // "low" is documented as unavailable on the free model.
+        "latency": "balanced",
+    });
+    // Empty voice = Fish's default voice; otherwise a fish.audio model id.
+    let voice = voice.trim();
+    if !voice.is_empty() {
+        body["reference_id"] = serde_json::json!(voice);
+    }
+    let res = client
+        .post("https://api.fish.audio/v1/tts")
+        .bearer_auth(key)
+        .header("model", FISH_MODEL)
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| SynthError::Transient(format!("fish network: {e}")))?;
+
+    let status = res.status();
+    if status == 401 || status == 403 {
+        return Err(SynthError::Auth(format!("fish auth {status}")));
+    }
+    // 402 = no API credit for the model. Retrying can't succeed until the
+    // account changes, so trip the breaker like a bad key; a key re-save or
+    // re-order (breaker_should_reset) is the retry lever.
+    if status == 402 {
+        return Err(SynthError::Auth(format!("fish {status}: insufficient credit")));
+    }
+    if !status.is_success() {
+        let body = res.text().await.unwrap_or_default();
+        return Err(SynthError::Transient(format!(
+            "fish {status}: {}",
+            body.chars().take(200).collect::<String>()
+        )));
+    }
+    let bytes = res
+        .bytes()
+        .await
+        .map_err(|e| SynthError::Transient(format!("fish body: {e}")))?;
+    Ok(bytes.to_vec())
+}
+
 /// Cloud providers speak reqwest on the async runtime; locals block, so they
 /// run under spawn_blocking. Auth breaker trips only ever come from Cloud —
 /// locals have no key to reject.
@@ -152,6 +206,7 @@ enum ProviderKind {
 struct EligibilityCtx {
     has_elevenlabs_key: bool,
     has_mistral_key: bool,
+    has_fish_key: bool,
     /// "Configured" for piper = a voice model is downloaded.
     piper_voice_ready: bool,
 }
@@ -160,6 +215,7 @@ fn eligibility_ctx(app: &AppHandle, s: &crate::settings::Settings) -> Eligibilit
     EligibilityCtx {
         has_elevenlabs_key: !s.keys.elevenlabs.trim().is_empty(),
         has_mistral_key: !s.keys.mistral.trim().is_empty(),
+        has_fish_key: !s.keys.fish.trim().is_empty(),
         piper_voice_ready: crate::piper_tts::voice_ready(app, &s.voices.piper),
     }
 }
@@ -181,7 +237,7 @@ struct Provider {
 }
 
 /// Order = the canonical id list (also the provider_status display order).
-static PROVIDERS: [Provider; 4] = [
+static PROVIDERS: [Provider; 5] = [
     Provider {
         id: "elevenlabs",
         kind: ProviderKind::Cloud,
@@ -203,6 +259,20 @@ static PROVIDERS: [Provider; 4] = [
             (
                 format!("{MISTRAL_MODEL}/{MISTRAL_FORMAT}"),
                 s.voices.mistral.clone(),
+            )
+        },
+    },
+    Provider {
+        id: "fish",
+        kind: ProviderKind::Cloud,
+        // FISH_MODEL is the $0 fair-use tier — flip this if it ever moves to
+        // a paid model, so the monthly meter tracks it again.
+        billed: false,
+        eligible: |ctx| ctx.has_fish_key,
+        cache_inputs: |s| {
+            (
+                format!("{FISH_MODEL}/{FISH_FORMAT}"),
+                s.voices.fish.clone(),
             )
         },
     },
@@ -321,6 +391,7 @@ async fn dispatch(
                 synth_elevenlabs(client, &s.keys.elevenlabs, &s.voices.elevenlabs, text).await
             }
             "mistral" => synth_mistral(client, &s.keys.mistral, &s.voices.mistral, text).await,
+            "fish" => synth_fish(client, &s.keys.fish, &s.voices.fish, text).await,
             other => unreachable!("unknown cloud provider {other}"),
         },
         ProviderKind::Local => match provider.id {
@@ -474,8 +545,13 @@ mod tests {
         EligibilityCtx {
             has_elevenlabs_key: el,
             has_mistral_key: mi,
+            has_fish_key: false,
             piper_voice_ready: piper,
         }
+    }
+
+    fn ctx_fish(fish: bool) -> EligibilityCtx {
+        EligibilityCtx { has_fish_key: fish, ..ctx(false, false, false) }
     }
 
     fn order(ids: &[&str]) -> Vec<String> {
@@ -490,6 +566,7 @@ mod tests {
         let mut s = crate::settings::Settings::default();
         s.voices.elevenlabs = "voice-el".into();
         s.voices.mistral = "voice-mi".into();
+        s.voices.fish = "voice-fi".into();
         s.voices.piper = "en_GB-alba-medium".into();
         s.voices.windows = "win-voice".into();
         s
@@ -577,6 +654,22 @@ mod tests {
     }
 
     #[test]
+    fn fish_needs_its_own_key_and_walks_in_order() {
+        let fish = provider_by_id("fish").unwrap();
+        assert!((fish.eligible)(&ctx_fish(true)));
+        assert!(!(fish.eligible)(&ctx_fish(false)));
+        // Other keys never make fish eligible.
+        assert!(!(fish.eligible)(&ctx(true, true, true)));
+
+        let o = order(&["fish", "elevenlabs", "mistral", "piper", "windows"]);
+        assert_eq!(ids(&plan(&o, &HashSet::new(), &ctx_fish(true))), ["fish", "windows"]);
+        assert_eq!(ids(&plan(&o, &HashSet::new(), &ctx_fish(false))), ["windows"]);
+        assert_eq!(fish.kind, ProviderKind::Cloud);
+        // s3-pro-free costs nothing — keep it off the paid-usage meter.
+        assert!(!fish.billed);
+    }
+
+    #[test]
     fn billed_flags_exclude_locals() {
         assert!(provider_by_id("elevenlabs").unwrap().billed);
         assert!(provider_by_id("mistral").unwrap().billed);
@@ -606,6 +699,10 @@ mod tests {
             (provider_by_id("mistral").unwrap().cache_inputs)(&s),
             ("voxtral-mini-tts-2603/mp3".to_string(), "voice-mi".to_string())
         );
+        assert_eq!(
+            (provider_by_id("fish").unwrap().cache_inputs)(&s),
+            ("s3-pro-free/mp3".to_string(), "voice-fi".to_string())
+        );
         // "peak095" deliberately broke from the pre-normalization "" — quiet
         // cached WAVs must re-synthesize through the normalizer.
         assert_eq!(
@@ -622,7 +719,7 @@ mod tests {
     fn canonical_id_list_is_stable() {
         assert_eq!(
             PROVIDERS.iter().map(|p| p.id).collect::<Vec<_>>(),
-            ["elevenlabs", "mistral", "piper", "windows"]
+            ["elevenlabs", "mistral", "fish", "piper", "windows"]
         );
     }
 }

@@ -2,12 +2,15 @@
 
 Windows floating companion (Tauri v2) that tails Claude Code session transcripts
 (`~/.claude/projects/**/*.jsonl`) and speaks Claude's output aloud.
-ElevenLabs `eleven_flash_v2_5` primary, Mistral Voxtral TTS fallback, then two
+ElevenLabs `eleven_flash_v2_5` primary, Mistral Voxtral TTS fallback, Fish Audio
+`s3-pro-free` (the $0 fair-use tier; unbilled like the locals — paid `s3-pro`
+402s without API credit, and 402 trips the breaker like a bad key), then two
 keyless local providers: Piper neural (`piper_tts.rs`, in-process piper-rs =
 ort + espeak-ng; voices downloaded to app-data `piper\` from rhasspy/piper-voices;
 eligible only with a voice installed; inference on one dedicated hot thread) and
 Windows on-device (WinRT `local_tts.rs`, always works). Settings migration keeps
-`provider_order` ending …piper→windows; locals excluded from monthly chars.
+`provider_order` ending …piper→windows and slots `fish` after the last cloud id;
+locals and fish excluded from monthly chars.
 Piper build needs `src-tauri/.cargo/config.toml` env pins (gitignored —
 copy from `config.toml.example`; libclang + cmake pip wheels, MSVC includes
 for bindgen) and bundles `resources/espeak-ng-data`
@@ -28,7 +31,8 @@ for bindgen) and bundles `resources/espeak-ng-data`
   `[Unreleased]`, syncs package.json + tauri.conf.json + Cargo.toml + Cargo.lock,
   cuts CHANGELOG.md (bundled into the panel via `?raw` — the What's New card and
   settings changelog read it), commits `chore(release): vX.Y.Z`, tags. Never pushes.
-- API keys: settings UI, or env `ELEVEN_LABS` / `MISTRAL_API_KEY`
+- API keys: settings UI, or env `ELEVEN_LABS` / `MISTRAL_API_KEY` / `FISH_AUDIO`
+  (process env only — nothing loads `.env`)
 
 ## Architecture
 

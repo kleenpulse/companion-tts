@@ -22,8 +22,9 @@ companion tells you out loud.
 
 ## Features
 
-- **Four TTS providers, automatic fallback — it always has a voice.**
-  ElevenLabs (`eleven_flash_v2_5`) → Mistral Voxtral → **Piper neural, fully
+- **Five TTS providers, automatic fallback — it always has a voice.**
+  ElevenLabs (`eleven_flash_v2_5`) → Mistral Voxtral → Fish Audio
+  (`s3-pro-free`) → **Piper neural, fully
   offline and free** → Windows on-device. Providers auto-switch on repeated
   failure; the two local providers need no API key.
 - **Attention alerts.** Claude Code goes silent when it waits on a permission
@@ -43,7 +44,7 @@ companion tells you out loud.
 ## Install
 
 Download the installer from [Releases](https://github.com/kleenpulse/companion-tts/releases)
-and run it. On first launch, add an ElevenLabs or Mistral API key in settings —
+and run it. On first launch, add an ElevenLabs, Mistral or Fish Audio API key in settings —
 or skip keys entirely and use a Piper voice (downloaded in-app) or the built-in
 Windows voice.
 
