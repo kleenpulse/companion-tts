@@ -20,7 +20,10 @@ jobs:
 
   rust:
     name: cargo test
-    runs-on: windows-latest
+    # Pinned: windows-latest moved to windows-2025-vs2026 (VS 18), where
+    # espeak-rs-sys fails (C7780 '__has_include_next' is not defined) and
+    # ort-sys's build script panics. Keep in step with release.yml.
+    runs-on: windows-2022
     defaults:
       run:
         working-directory: src-tauri

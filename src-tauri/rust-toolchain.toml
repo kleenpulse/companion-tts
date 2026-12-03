@@ -1,0 +1,7 @@
+# Pinned: from Rust 1.100, cargo nests build-script output one level deeper
+# (target/<profile>/build/<pkg>/<hash>/out). ort-sys 2.0.0-rc.12 finds the
+# profile dir by walking a fixed three levels up from OUT_DIR, so on 1.100 it
+# copies the ONNX Runtime DLLs into target/<profile>/build and panics in
+# dynamic_link.rs. Lift this pin once ort-sys handles the new layout.
+[toolchain]
+channel = "1.97.1"
