@@ -31,7 +31,7 @@ similar).
 
 ## Cloud providers (optional, user-supplied keys)
 
-ElevenLabs and Mistral (Voxtral) synthesis run against their public APIs under
+ElevenLabs, Mistral (Voxtral) and Fish Audio synthesis run against their public APIs under
 the user's own account and their respective terms of service. No provider code
 or models are bundled.
 

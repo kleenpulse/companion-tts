@@ -38,6 +38,11 @@ describe("categorizeSynthError", () => {
     expect(r).toEqual({ reason: "provider error", provider: "mistral" });
   });
 
+  it("reads a fish 402 as out of credits", () => {
+    const r = categorizeSynthError("all-providers-failed: fish 402 Payment Required: insufficient credit");
+    expect(r).toEqual({ reason: "out of credits", provider: "fish" });
+  });
+
   it("names piper for its local synthesis errors", () => {
     const r = categorizeSynthError("all-providers-failed: piper tts: load en_GB-alba-medium: …");
     expect(r).toEqual({ reason: "provider error", provider: "piper" });

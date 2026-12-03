@@ -23,9 +23,9 @@ import type {
 
 export function defaultTestSettings(over?: Partial<Settings>): Settings {
   return {
-    keys: { elevenlabs: "", mistral: "" },
-    providerOrder: ["elevenlabs", "mistral", "piper", "windows"],
-    voices: { elevenlabs: "", mistral: "", windows: "", piper: "" },
+    keys: { elevenlabs: "", mistral: "", fish: "" },
+    providerOrder: ["elevenlabs", "mistral", "fish", "piper", "windows"],
+    voices: { elevenlabs: "", mistral: "", fish: "", windows: "", piper: "" },
     features: { prose: true, blurbs: true, errors: true, chime: true, attention: true },
     volume: 0.9,
     rate: 1,
@@ -83,7 +83,7 @@ class FakeIO implements EngineIO {
   getSettings(): Promise<SettingsPayload> {
     return Promise.resolve({
       settings: this.settings,
-      envKeys: { elevenlabs: false, mistral: false },
+      envKeys: { elevenlabs: false, mistral: false, fish: false },
       // Tests supply plan heads explicitly per push — the testkit must NOT
       // emulate Rust's plan(); this is only the boot value.
       plannedProvider: this.plannedProvider,

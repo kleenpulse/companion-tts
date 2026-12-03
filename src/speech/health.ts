@@ -18,11 +18,13 @@ export function categorizeSynthError(raw: string): { reason: SynthReason; provid
     ? "elevenlabs"
     : msg.includes("mistral")
       ? "mistral"
-      : msg.includes("piper")
-        ? "piper"
-        : msg.includes("windows")
-          ? "windows"
-          : undefined;
+      : msg.includes("fish")
+        ? "fish"
+        : msg.includes("piper")
+          ? "piper"
+          : msg.includes("windows")
+            ? "windows"
+            : undefined;
 
   let reason: SynthReason;
   if (msg.includes("no provider configured")) reason = "no API key";

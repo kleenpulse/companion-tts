@@ -37,12 +37,15 @@ const ATTENTION_PING_MIN_MS = 1000;
  * output — nudge both. Locals need nothing (Piper peak-normalizes in Rust). */
 const PROVIDER_BOOST: Partial<Record<ProviderId, { rate: number; gain: number }>> = {
   mistral: { rate: 1.1, gain: 1.85 },
+  // Fish's default voice measured ~30% slower than ElevenLabs on the same
+  // line, at matching loudness (-15.7 vs -14.7 LUFS) — pace only.
+  fish: { rate: 1.15, gain: 1 },
 };
 const NO_BOOST = { rate: 1, gain: 1 };
 
 /** "windows" is an implementation detail; listeners hear "on-device". */
 function spokenProviderName(p: ProviderId): string {
-  return p === "windows" ? "on-device" : p;
+  return p === "windows" ? "on-device" : p === "fish" ? "fish audio" : p;
 }
 
 export type Unsubscribe = () => void;

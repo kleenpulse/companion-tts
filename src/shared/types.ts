@@ -1,9 +1,9 @@
 /** Shapes shared across both windows and the Rust bridge. Single source of truth. */
 
-export type ProviderId = "elevenlabs" | "mistral" | "piper" | "windows";
+export type ProviderId = "elevenlabs" | "mistral" | "fish" | "piper" | "windows";
 
 /** Providers that need an API key — "piper"/"windows" are local and keyless. */
-export type CloudProviderId = "elevenlabs" | "mistral";
+export type CloudProviderId = "elevenlabs" | "mistral" | "fish";
 
 export type VizStyle = "waves" | "strands";
 
@@ -14,13 +14,14 @@ export type Theme = "dark" | "light" | "system";
 export type ReplayMode = "next" | "interrupt" | "interrupt-clear" | "off";
 
 export interface Settings {
-  keys: { elevenlabs: string; mistral: string };
+  keys: { elevenlabs: string; mistral: string; fish: string };
   providerOrder: ProviderId[];
   /**
    * windows: WinRT voice Id (or DisplayName); "" = system default voice.
    * piper: downloaded voice id (e.g. "en_GB-alba-medium"); "" = none yet.
+   * fish: fish.audio voice model id; "" = Fish's default voice.
    */
-  voices: { elevenlabs: string; mistral: string; windows: string; piper: string };
+  voices: { elevenlabs: string; mistral: string; fish: string; windows: string; piper: string };
   features: {
     prose: boolean;
     blurbs: boolean;
@@ -65,6 +66,7 @@ export interface Settings {
 export interface EnvKeys {
   elevenlabs: boolean;
   mistral: boolean;
+  fish: boolean;
 }
 
 export interface SettingsPayload {
