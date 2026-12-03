@@ -18,7 +18,10 @@ narrates what Claude says — so you can look away, alt-tab, or grab a coffee an
 still know what's happening. When a session stops to ask you something, the
 companion tells you out loud.
 
-**Windows-only for now** ([macOS/Linux — help wanted](https://github.com/kleenpulse/companion-tts/issues)).
+**Windows is the supported platform.** The release workflow also builds
+experimental macOS (Apple Silicon) and Linux (AppImage, deb) bundles — CI
+boots them, but they are untested on real desktops
+([help wanted](https://github.com/kleenpulse/companion-tts/issues)).
 
 ## Features
 
