@@ -2,16 +2,27 @@ name: Release
 
 # `npm run bump` cuts the version + tag locally and never pushes.
 # Pushing the tag (`git push --follow-tags`) triggers this workflow, which
-# builds the NSIS installer and attaches it to a draft GitHub Release.
+# builds every platform's bundles and attaches them to one draft GitHub Release.
+#
+# A manual run (workflow_dispatch) builds the same bundles from any branch and
+# keeps them as workflow artifacts — it never creates or touches a Release.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 jobs:
   build:
-    # Pinned with ci.yml's cargo test job: the Piper native deps (espeak-rs-sys,
-    # ort-sys) don't build on windows-latest's windows-2025-vs2026 image.
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        # Images are pinned, never `-latest`:
+        # - windows-2022: the Piper native deps (espeak-rs-sys, ort-sys) don't
+        #   build on windows-2025-vs2026. Keep in step with ci.yml's cargo test.
+        # - ubuntu-24.04: sets the glibc floor (2.39) of the Linux bundles.
+        # - macos-15: Apple Silicon; the dmg is arm64-only.
+        os: [windows-2022, ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
     permissions:
       contents: write
     steps:
@@ -26,14 +37,56 @@ jobs:
           workspaces: src-tauri
       # Same Piper build env as ci.yml — see the note there.
       - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
       - name: Point bindgen at the runner's LLVM
+        if: runner.os == 'Windows'
         run: echo "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+      # Tauri's build deps, the GStreamer plugins the AppImage bundles for
+      # audio playback, and the display tools the smoke test drives.
+      - name: Install system deps (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf \
+            build-essential pkg-config \
+            gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            xvfb dbus imagemagick
       - run: npm ci
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.ref_name }}
+          # Empty on manual runs: tauri-action then builds without releasing.
+          tagName: ${{ github.event_name == 'push' && github.ref_name || '' }}
           releaseName: "Companion TTS ${{ github.ref_name }}"
           releaseBody: "See CHANGELOG.md for details."
           releaseDraft: true
+      # The maintainer is on Windows, so this is the only launch the macOS and
+      # Linux bundles get before a release: does it boot, do the bundled
+      # resources resolve, does the attention hook append. It runs after the
+      # upload — a red job here means "don't publish that draft".
+      - name: Smoke test (Linux)
+        if: runner.os == 'Linux'
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" bash scripts/ci-smoke.sh
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        run: bash scripts/ci-smoke.sh
+      - name: Keep the smoke test's screenshot and log
+        if: always() && runner.os != 'Windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ matrix.os }}
+          path: smoke-out/
+          if-no-files-found: ignore
+      - name: Keep the bundles (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bundles-${{ matrix.os }}
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/dmg/*.dmg
+          if-no-files-found: error

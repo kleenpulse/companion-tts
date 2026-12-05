@@ -10,6 +10,32 @@ commits, and tags.
 
 ## [Unreleased]
 
+### Added
+
+- **Experimental macOS and Linux builds.** Releases now also carry a macOS
+  dmg (Apple Silicon only; ad-hoc signed, not notarized — Gatekeeper needs
+  "Open Anyway" in System Settings) and a Linux AppImage + deb (built on
+  Ubuntu 24.04, so glibc 2.39 or newer). CI boots each one before a release,
+  but nobody has used them on a real desktop yet: expect rough edges around
+  transparency, the tray and always-on-top, and please report what you find.
+  The offline voice there is Piper — the Windows on-device voice stays
+  Windows-only.
+- Attention alerts on macOS and Linux: the Claude Code hooks use a small
+  `sh` helper there instead of the PowerShell one.
+
+### Changed
+
+- The attention hooks' log (`notifications.jsonl` in app-data) is emptied at
+  startup once it passes 1 MB. It only ever held history that is never
+  spoken again.
+
+### Fixed
+
+- Attention alerts now install their Claude Code hooks on the very first
+  launch even when Claude Code has never run on the machine (no `~/.claude`
+  folder yet). Before, that first install failed quietly and only a later
+  settings change repaired it.
+
 ## [0.7.0] - 2026-12-03
 
 ### Added

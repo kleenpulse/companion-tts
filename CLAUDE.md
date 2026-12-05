@@ -31,6 +31,12 @@ for bindgen) and bundles `resources/espeak-ng-data`
   `[Unreleased]`, syncs package.json + tauri.conf.json + Cargo.toml + Cargo.lock,
   cuts CHANGELOG.md (bundled into the panel via `?raw` — the What's New card and
   settings changelog read it), commits `chore(release): vX.Y.Z`, tags. Never pushes.
+- `gh workflow run release.yml --ref <branch>` — build all three platforms'
+  bundles (NSIS / AppImage + deb / arm64 dmg) as workflow artifacts; never
+  touches a Release. A pushed `v*` tag attaches the same bundles to one draft
+  Release. `scripts/ci-smoke.sh` boots the macOS/Linux bundles on the runner —
+  the only launch they get (maintainer is on Windows); bundle targets live in
+  `tauri.linux.conf.json` / `tauri.macos.conf.json`.
 - API keys: settings UI, or env `ELEVEN_LABS` / `MISTRAL_API_KEY` / `FISH_AUDIO`
   (process env only — nothing loads `.env`)
 
@@ -56,14 +62,17 @@ anti-throttling browser args make that safe).
 **Attention alerts** (`attention.rs` + `speech/attention.ts`): the transcript is
 silent while Claude Code waits on a permission prompt, so stall-guessing would
 false-alarm on slow commands. Instead we install two Claude Code hooks
-(`~/.claude/settings.json`, one shared helper ps1 in app-data; original settings
-backed up once to `settings.json.companion-bak`) that append a normalized
-`{session_id, message}` line to `notifications.jsonl`, which Rust tails
-EOF-primed and emits as `attention-event`s. **`PermissionRequest`** is the
+(`~/.claude/settings.json`, one shared helper script in app-data — PowerShell
+on Windows, POSIX `sh` elsewhere; original settings backed up once to
+`settings.json.companion-bak`) that append a line to `notifications.jsonl`,
+which Rust tails EOF-primed and emits as `attention-event`s. The ps1 writes a
+normalized `{session_id, message}` line; the sh helper appends the raw payload
+(no JSON tooling can be assumed off-Windows) and `attention::parse_line`
+normalizes both shapes. **`PermissionRequest`** is the
 load-bearing one — it fires as the prompt renders and ONLY when one is actually
 shown (verified: allow-listed and auto-approved tools produce nothing). Its
-payload has `tool_name`, not `message`, so the ps1 phrases it into the same
-sentence. `Notification` is kept only for the 60s-idle "waiting for your input"
+payload has `tool_name`, not `message`, so it is phrased into the same
+sentence (by the ps1, or by `parse_line` for sh-helper lines). `Notification` is kept only for the 60s-idle "waiting for your input"
 notice: Claude Code gates it behind a presence check, so it stays silent
 whenever you're at the keyboard — never rely on it for permission alerts. The
 helper must print nothing to stdout (a `PermissionRequest` hook's stdout can
