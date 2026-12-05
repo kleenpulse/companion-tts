@@ -10,6 +10,8 @@ commits, and tags.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-05
+
 ### Added
 
 - **Experimental macOS and Linux builds.** Releases now also carry a macOS
