@@ -10,6 +10,25 @@ commits, and tags.
 
 ## [Unreleased]
 
+### Added
+
+- **Echo, a sixth voice.** Companion TTS can now speak through a neural
+  speech server running on your own machine, slotted ahead of Piper in the
+  fallback order. Nothing for it is bundled: the provider only counts as
+  available while the server answers, so if you don't run one, nothing
+  changes. When the server starts or stops, the voice switches within a few
+  seconds and says so. Pick the voice under Voice in the panel. See the
+  README for the server it expects.
+- Echo can whisper and shout: a quote someone "whispered" is whispered, and
+  a sentence in capitals is shouted. Turn this off with "Whisper + shout from
+  the wording" if you would rather have one even narration voice.
+- Companion TTS can run the Echo speech server for you. Enter the command
+  that starts it (and the folder to run it in) under Voice, and the server
+  starts when the app launches and stops when the app quits. A server that
+  was already running is left alone: the app never starts a second one and
+  never stops one it did not start. Leave the command empty to keep running
+  the server yourself.
+
 ## [0.7.1] - 2026-12-05
 
 ### Added

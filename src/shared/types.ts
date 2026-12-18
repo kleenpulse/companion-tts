@@ -1,8 +1,8 @@
 /** Shapes shared across both windows and the Rust bridge. Single source of truth. */
 
-export type ProviderId = "elevenlabs" | "mistral" | "fish" | "piper" | "windows";
+export type ProviderId = "elevenlabs" | "mistral" | "fish" | "echo" | "piper" | "windows";
 
-/** Providers that need an API key — "piper"/"windows" are local and keyless. */
+/** Providers that need an API key — "echo"/"piper"/"windows" are local and keyless. */
 export type CloudProviderId = "elevenlabs" | "mistral" | "fish";
 
 export type VizStyle = "waves" | "strands";
@@ -20,8 +20,16 @@ export interface Settings {
    * windows: WinRT voice Id (or DisplayName); "" = system default voice.
    * piper: downloaded voice id (e.g. "en_GB-alba-medium"); "" = none yet.
    * fish: fish.audio voice model id; "" = Fish's default voice.
+   * echo: voice id on the local speech server (e.g. "af_heart").
    */
-  voices: { elevenlabs: string; mistral: string; fish: string; windows: string; piper: string };
+  voices: {
+    elevenlabs: string;
+    mistral: string;
+    fish: string;
+    windows: string;
+    piper: string;
+    echo: string;
+  };
   features: {
     prose: boolean;
     blurbs: boolean;
@@ -36,6 +44,14 @@ export interface Settings {
   visualizerStyle: VizStyle;
   /** Feed reveals the spoken row character-by-character, synced to playback. */
   typewriter: boolean;
+  /** Echo reads whispers and shouts from the wording (reporting verbs,
+   * all-caps sentences). Off = one even narration voice. */
+  echoCues: boolean;
+  /** Command line that starts the Echo speech server; the app runs it at
+   * launch and stops it on quit. "" = the user runs the server themselves. */
+  echoServerCommand: string;
+  /** Working folder for that command; "" = the app's own. */
+  echoServerDir: string;
   /** Double-click-a-row re-speak behavior. */
   replayMode: ReplayMode;
   /** Grace before a permission alert is *spoken*, ms — the ping is always
@@ -75,7 +91,12 @@ export interface SettingsPayload {
   /** Head of the Rust synth walk — the provider the next utterance would use.
    * null when nothing is eligible (non-Windows with nothing configured). */
   plannedProvider?: ProviderId | null;
+  echoServer?: EchoServerState;
 }
+
+/** The Echo speech server as this app runs it — mirror of echo_server.rs.
+ * "idle" = the app runs none (no start command, or one already answered). */
+export type EchoServerState = "idle" | "starting" | "running" | "failed";
 
 export interface SessionInfo {
   sessionId: string;
@@ -238,6 +259,12 @@ export interface WindowsVoice {
   id: string;
   name: string;
   language: string;
+}
+
+/** A voice offered by the local Echo speech server. */
+export interface EchoVoice {
+  id: string;
+  label: string;
 }
 
 /** A curated Piper neural voice — installed = model files on disk. */

@@ -48,6 +48,13 @@ describe("categorizeSynthError", () => {
     expect(r).toEqual({ reason: "provider error", provider: "piper" });
   });
 
+  it("names echo when its local server stops answering", () => {
+    const r = categorizeSynthError(
+      "all-providers-failed: echo network: error sending request for url (http://127.0.0.1:8765/api/wav)"
+    );
+    expect(r).toEqual({ reason: "network error", provider: "echo" });
+  });
+
   it("names the on-device provider for windows tts errors", () => {
     const r = categorizeSynthError("all-providers-failed: windows tts: init: 0x80004005");
     expect(r).toEqual({ reason: "provider error", provider: "windows" });

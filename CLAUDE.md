@@ -4,13 +4,24 @@ Windows floating companion (Tauri v2) that tails Claude Code session transcripts
 (`~/.claude/projects/**/*.jsonl`) and speaks Claude's output aloud.
 ElevenLabs `eleven_flash_v2_5` primary, Mistral Voxtral TTS fallback, Fish Audio
 `s3-pro-free` (the $0 fair-use tier; unbilled like the locals — paid `s3-pro`
-402s without API credit, and 402 trips the breaker like a bad key), then two
-keyless local providers: Piper neural (`piper_tts.rs`, in-process piper-rs =
+402s without API credit, and 402 trips the breaker like a bad key), then three
+keyless local providers: Echo (`echo_tts.rs`, an HTTP call to a speech
+server the user runs on loopback, default `http://127.0.0.1:8765`, env
+`ECHO_TTS_URL`; nothing is bundled; eligible only while a 3s background
+probe of `/api/health` says ready, and each flip re-emits `settings-updated`
+so the plan head moves; level comes from the request's `gain`, never from
+`PROVIDER_BOOST`; settings `echoCues` lets it whisper and shout from the
+wording; `echo_server.rs` runs settings `echoServerCommand` in
+`echoServerDir` at launch unless a server already answers, and on quit
+stops only the tree it started — a kill-on-close job object on Windows, so
+the server cannot outlive the app; output goes to app-data
+`echo-server.log`), Piper neural (`piper_tts.rs`, in-process piper-rs =
 ort + espeak-ng; voices downloaded to app-data `piper\` from rhasspy/piper-voices;
 eligible only with a voice installed; inference on one dedicated hot thread) and
 Windows on-device (WinRT `local_tts.rs`, always works). Settings migration keeps
-`provider_order` ending …piper→windows and slots `fish` after the last cloud id;
-locals and fish excluded from monthly chars.
+`provider_order` ending …piper→windows, slots `fish` after the last cloud id
+and `echo` directly ahead of `piper`; locals and fish excluded from monthly
+chars.
 Piper build needs `src-tauri/.cargo/config.toml` env pins (gitignored —
 copy from `config.toml.example`; libclang + cmake pip wheels, MSVC includes
 for bindgen) and bundles `resources/espeak-ng-data`
@@ -22,6 +33,8 @@ for bindgen) and bundles `resources/espeak-ng-data`
 - `npm test` — vitest (transform/blurbs/queue + engine behaviour via
   `speech/testkit.ts` — the headless harness that boots a real Engine)
 - `cargo test` in `src-tauri/` — tailer/parser fixtures, provider walk, tail core
+  (`cargo test -- --ignored` adds the Echo round trip; it needs the speech
+  server running)
 - `node scripts/fake-session.mjs --interval 1500` — emit a fake session to narrate
   (flags: `--split-writes`, `--truncate-at N`, `--sessions 2`, `--loop`)
 - `node scripts/demo-session.mjs` — camera-ready ~90s marketing session: narration,

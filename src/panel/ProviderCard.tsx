@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   cancelPiperDownload,
   downloadPiperVoice,
+  listEchoVoices,
   listPiperVoices,
   listWindowsVoices,
   onPiperDownload,
@@ -12,6 +13,7 @@ import {
 } from "../shared/bus";
 import type {
   CloudProviderId,
+  EchoVoice,
   PiperVoiceInfo,
   ProviderId,
   WindowsVoice,
@@ -37,13 +39,21 @@ const VOICE_FIELDS: { id: CloudProviderId; label: string; wide?: boolean; placeh
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 export function ProviderCard() {
-  const { settings, providers, engineState, plannedProvider, saveSettings, refreshProviders } =
-    usePanelStore();
+  const {
+    settings,
+    providers,
+    engineState,
+    plannedProvider,
+    echoServer,
+    saveSettings,
+    refreshProviders,
+  } = usePanelStore();
   /** Rejection shake for a pill picked while its provider can't serve. */
   const [shake, setShake] = useState<{ value: ProviderId; key: number } | null>(null);
   const [voices, setVoices] = useState<Partial<Record<CloudProviderId, string>>>({});
   const [winVoices, setWinVoices] = useState<WindowsVoice[]>([]);
   const [piperVoices, setPiperVoices] = useState<PiperVoiceInfo[]>([]);
+  const [echoVoices, setEchoVoices] = useState<EchoVoice[]>([]);
   /** Voice picked from the dropdown that is still downloading — activated on "done". */
   const [piperPending, setPiperPending] = useState<string | null>(null);
   const piperPendingRef = useRef<string | null>(null);
@@ -70,6 +80,15 @@ export function ProviderCard() {
     void listWindowsVoices().then(setWinVoices).catch(() => setWinVoices([]));
     void listPiperVoices().then(setPiperVoices).catch(() => setPiperVoices([]));
   }, []);
+
+  // hasKey for echo = its speech server answers. The voice list lives on
+  // that server, so fetch it whenever the server comes up; while it is down
+  // the last list stays, and the stored pick stays selectable.
+  const echoUp = providers.some((p) => p.id === "echo" && p.hasKey);
+  useEffect(() => {
+    if (!echoUp) return;
+    void listEchoVoices().then(setEchoVoices).catch(() => {});
+  }, [echoUp]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -123,7 +142,8 @@ export function ProviderCard() {
   // blocked choice restores itself the moment its missing piece arrives.
   const effective = plannedProvider ?? primary;
   // hasKey mirrors the synth walk's eligibility predicate — for piper it means
-  // "voice downloaded". Windows is always eligible, so it never banners.
+  // "voice downloaded", for echo "speech server answering". Windows is
+  // always eligible, so it never banners.
   const primaryBlocked = providers.some((p) => p.id === primary && !p.hasKey);
   const primaryFailed = providers.some((p) => p.id === primary && p.permanentlyFailed);
 
@@ -148,6 +168,32 @@ export function ProviderCard() {
   };
 
   const failed = (id: ProviderId) => providers.find((p) => p.id === id)?.permanentlyFailed;
+
+  // Why Echo can't speak yet, by who is responsible for the server: this app
+  // (a start command is set) or the user.
+  const echoBlockedReason =
+    echoServer === "starting"
+      ? "Companion started the Echo speech server and it is loading its model. Echo takes over as soon as it is ready."
+      : echoServer === "failed"
+        ? "The Echo start command stopped before the server answered. Its output is in echo-server.log in the app data folder."
+        : settings.echoServerCommand.trim()
+          ? "The Echo speech server isn't answering on this machine."
+          : "The Echo speech server isn't answering on this machine. Start it, or give Companion its start command below.";
+  const echoBadge = echoUp
+    ? echoServer === "running"
+      ? "started by companion"
+      : "local server"
+    : echoServer === "starting"
+      ? "starting…"
+      : echoServer === "failed"
+        ? "start failed"
+        : "server offline";
+
+  /** Commit a start-command field on blur, like the voice inputs. */
+  const commitEchoServer = (key: "echoServerCommand" | "echoServerDir", raw: string) => {
+    const v = raw.trim();
+    if (v !== settings[key]) void saveSettings({ [key]: v });
+  };
 
   return (
     <div className="border-t border-hairline">
@@ -182,6 +228,7 @@ export function ProviderCard() {
                 { value: "elevenlabs", label: "ElevenLabs" },
                 { value: "mistral", label: "Mistral" },
                 { value: "fish", label: "Fish" },
+                { value: "echo", label: "Echo" },
                 { value: "piper", label: "Piper" },
                 { value: "windows", label: "On-device" },
               ]}
@@ -202,13 +249,20 @@ export function ProviderCard() {
               >
                 <div className="mt-1.5 rounded-md border border-hairline bg-raised px-2.5 py-1.5">
                   <span className="font-display text-[9px] uppercase tracking-[0.15em] text-accent">
-                    {primary} {primaryBlocked ? "needs setup" : "unavailable"}
+                    {primary}{" "}
+                    {!primaryBlocked
+                      ? "unavailable"
+                      : primary === "echo" && echoServer === "starting"
+                        ? "is starting"
+                        : "needs setup"}
                   </span>
                   <p className="mt-0.5 text-[10px] leading-snug text-ink-dim">
                     {primaryBlocked
                       ? primary === "piper"
                         ? "No voice downloaded — pick one from the Piper voice list below."
-                        : `No API key — add one under General, or set the ${
+                        : primary === "echo"
+                          ? `${echoBlockedReason} Speaking with ${effective} meanwhile.`
+                          : `No API key — add one under General, or set the ${
                             KEY_ENV[primary as CloudProviderId]
                           } env var. Speaking with ${effective} meanwhile.`
                       : `The API rejected the key or the account has no credit — re-save the key under General to retry. Speaking with ${effective} meanwhile.`}
@@ -263,6 +317,78 @@ export function ProviderCard() {
                 ))}
               </select>
             </label>
+            <div className="col-span-2 min-w-0">
+              <label className="block min-w-0">
+                <span className="flex items-center gap-1.5 font-display text-[9px] uppercase tracking-[0.15em] text-ink-mute">
+                  Echo voice
+                  <span className="rounded-sm border border-hairline bg-bench-700 px-1 text-[8px] normal-case tracking-normal text-ink-mute">
+                    {echoBadge}
+                  </span>
+                </span>
+                <select
+                  value={settings.voices.echo}
+                  onChange={(e) =>
+                    void saveSettings({ voices: { ...settings.voices, echo: e.target.value } })
+                  }
+                  className="mt-0.5 w-full rounded-md border border-hairline bg-surface px-1.5 py-1 font-mono text-[10px] text-ink-dim outline-none transition-colors duration-200 focus:border-accent/40"
+                >
+                  {/* The stored pick is always an option, so the select never
+                      shows a different voice than the one that will speak. */}
+                  {!echoVoices.some((v) => v.id === settings.voices.echo) && (
+                    <option value={settings.voices.echo}>{settings.voices.echo}</option>
+                  )}
+                  {echoVoices.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="mt-1 flex items-center justify-between gap-2 rounded-md px-0.5 py-0.5">
+                <span className="font-display text-[9px] uppercase tracking-[0.15em] text-ink-mute">
+                  Whisper + shout from the wording
+                </span>
+                <input
+                  type="checkbox"
+                  checked={settings.echoCues}
+                  onChange={(e) => void saveSettings({ echoCues: e.target.checked })}
+                  className="h-3.5 w-3.5 accent-accent"
+                />
+              </label>
+              <label className="mt-1 block min-w-0">
+                <span className="flex items-center gap-1.5 font-display text-[9px] uppercase tracking-[0.15em] text-ink-mute">
+                  Echo server command
+                  <span className="rounded-sm border border-hairline bg-bench-700 px-1 text-[8px] normal-case tracking-normal text-ink-mute">
+                    starts + stops with companion
+                  </span>
+                </span>
+                <input
+                  defaultValue={settings.echoServerCommand}
+                  placeholder="empty · you run the server yourself"
+                  onBlur={(e) => commitEchoServer("echoServerCommand", e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                  spellCheck={false}
+                  className="mt-0.5 w-full rounded-md border border-hairline bg-surface px-1.5 py-1 font-mono text-[10px] text-ink-dim outline-none transition-colors duration-200 focus:border-accent/40"
+                />
+              </label>
+              <label className="mt-1 block min-w-0">
+                <span className="font-display text-[9px] uppercase tracking-[0.15em] text-ink-mute">
+                  Echo server folder
+                </span>
+                <input
+                  defaultValue={settings.echoServerDir}
+                  placeholder="folder the command runs in"
+                  onBlur={(e) => commitEchoServer("echoServerDir", e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                  spellCheck={false}
+                  className="mt-0.5 w-full rounded-md border border-hairline bg-surface px-1.5 py-1 font-mono text-[10px] text-ink-dim outline-none transition-colors duration-200 focus:border-accent/40"
+                />
+              </label>
+            </div>
             <label className="col-span-2 block min-w-0">
               <span className="flex items-center gap-1.5 font-display text-[9px] uppercase tracking-[0.15em] text-ink-mute">
                 Piper voice

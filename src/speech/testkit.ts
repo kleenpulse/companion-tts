@@ -24,8 +24,8 @@ import type {
 export function defaultTestSettings(over?: Partial<Settings>): Settings {
   return {
     keys: { elevenlabs: "", mistral: "", fish: "" },
-    providerOrder: ["elevenlabs", "mistral", "fish", "piper", "windows"],
-    voices: { elevenlabs: "", mistral: "", fish: "", windows: "", piper: "" },
+    providerOrder: ["elevenlabs", "mistral", "fish", "echo", "piper", "windows"],
+    voices: { elevenlabs: "", mistral: "", fish: "", windows: "", piper: "", echo: "af_heart" },
     features: { prose: true, blurbs: true, errors: true, chime: true, attention: true },
     volume: 0.9,
     rate: 1,
@@ -33,6 +33,9 @@ export function defaultTestSettings(over?: Partial<Settings>): Settings {
     visualizer: true,
     visualizerStyle: "strands",
     typewriter: true,
+    echoCues: true,
+    echoServerCommand: "",
+    echoServerDir: "",
     replayMode: "next",
     attentionDelayMs: 1500,
     theme: "dark",

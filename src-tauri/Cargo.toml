@@ -36,6 +36,10 @@ windows = { version = "0.61", features = [
   "Storage_Streams",
   "Foundation",
   "Foundation_Collections",
+  # echo_server.rs: a kill-on-close job object around the speech server tree.
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_JobObjects",
 ] }
 
 [dev-dependencies]

@@ -12,6 +12,7 @@ import {
   tailBackfill,
 } from "../shared/bus";
 import type {
+  EchoServerState,
   EngineState,
   EnvKeys,
   FeedItem,
@@ -34,6 +35,8 @@ interface PanelState {
   envKeys: EnvKeys | null;
   /** Rust's plan head — the provider the next utterance would use. */
   plannedProvider: ProviderId | null;
+  /** The Echo speech server as this app runs it. */
+  echoServer: EchoServerState;
   providers: ProviderStatus[];
   backfill: BackfillRow[];
   backfillFor: string | null;
@@ -56,6 +59,7 @@ export const usePanelStore = create<PanelState>((set, get) => ({
   settings: null,
   envKeys: null,
   plannedProvider: null,
+  echoServer: "idle",
   providers: [],
   backfill: [],
   backfillFor: null,
@@ -78,6 +82,7 @@ export const usePanelStore = create<PanelState>((set, get) => ({
       settings: payload.settings,
       envKeys: payload.envKeys,
       plannedProvider: payload.plannedProvider ?? null,
+      echoServer: payload.echoServer ?? "idle",
       sessions,
       providers,
       appVersion,
@@ -89,7 +94,12 @@ export const usePanelStore = create<PanelState>((set, get) => ({
     }
 
     await onSettingsUpdated((p) => {
-      set({ settings: p.settings, envKeys: p.envKeys, plannedProvider: p.plannedProvider ?? null });
+      set({
+        settings: p.settings,
+        envKeys: p.envKeys,
+        plannedProvider: p.plannedProvider ?? null,
+        echoServer: p.echoServer ?? "idle",
+      });
       // Breaker resets ride key/order saves — keep the badges honest.
       void get().refreshProviders();
     });
@@ -119,6 +129,7 @@ export const usePanelStore = create<PanelState>((set, get) => ({
       settings: res.settings,
       envKeys: res.envKeys,
       plannedProvider: res.plannedProvider ?? null,
+      echoServer: res.echoServer ?? "idle",
     });
   },
 

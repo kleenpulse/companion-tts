@@ -34,7 +34,9 @@ const ATTENTION_RATE_LIMIT_MS = 10_000;
 const ATTENTION_PING_MIN_MS = 1000;
 /** Per-provider playback corrections, layered over the user's settings.
  * Voxtral runs slower AND quieter than ElevenLabs' loudness-normalized
- * output — nudge both. Locals need nothing (Piper peak-normalizes in Rust). */
+ * output — nudge both. Locals need nothing (Piper peak-normalizes in Rust;
+ * Echo's level is set in its request — a boost here would push its shouted
+ * lines into the limiter). */
 const PROVIDER_BOOST: Partial<Record<ProviderId, { rate: number; gain: number }>> = {
   mistral: { rate: 1.1, gain: 1.85 },
   // Fish's default voice measured ~30% slower than ElevenLabs on the same
@@ -180,6 +182,8 @@ export class Engine {
       // Local providers have no API concurrency limit (piper serializes on
       // its own hot thread; extra inflight just queues there harmlessly) —
       // widen the pipeline. Unknown/cloud stays at the free-tier-safe 2.
+      // Echo stays at 2 as well: its server speaks one request at a time,
+      // and every request waiting in line there eats into the synth timeout.
       // Between a plan change and the first synth-used, the plan head stands
       // in for history — it's what the next call will actually use.
       limits: () => {
