@@ -5,6 +5,7 @@ import type {
   AttentionEvent,
   EngineCmd,
   EngineState,
+  EchoVoice,
   PiperDownloadEvent,
   PiperVoiceInfo,
   ProviderId,
@@ -139,6 +140,11 @@ export function providerStatus(): Promise<ProviderStatus[]> {
 /** Installed on-device (WinRT) voices for the panel's voice dropdown. */
 export function listWindowsVoices(): Promise<WindowsVoice[]> {
   return invoke("list_windows_voices");
+}
+
+/** Voices on the local Echo speech server; rejects while it isn't answering. */
+export function listEchoVoices(): Promise<EchoVoice[]> {
+  return invoke("list_echo_voices");
 }
 
 /** Curated Piper neural voices with install state. */

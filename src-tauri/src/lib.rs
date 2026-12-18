@@ -1,5 +1,7 @@
 mod attention;
 mod audio_cache;
+mod echo_server;
+mod echo_tts;
 mod local_tts;
 mod parser;
 mod piper_tts;
@@ -74,6 +76,7 @@ pub fn run() {
             synth::synthesize,
             synth::provider_status,
             local_tts::list_windows_voices,
+            echo_tts::list_echo_voices,
             piper_tts::list_piper_voices,
             piper_tts::download_piper_voice,
             piper_tts::cancel_piper_download,
@@ -123,6 +126,17 @@ pub fn run() {
     app.manage(synth::SynthState::default());
     app.manage(sessions::SessionsState::default());
     app.manage(shortcuts::ShortcutBindings::default());
+    // Started here, not in setup: it needs the state above, and a server that
+    // is already up should be known before the webviews ask for the plan —
+    // otherwise every launch would open with a spoken "voice switched".
+    // The same thread starts the user's speech server command, if one is set.
+    echo_tts::spawn(handle.clone());
 
-    app.run(|_app, _event| {});
+    app.run(|_app, event| {
+        // Every quit path ends here (tray, panel ×, `app.exit`). A server
+        // this app started goes down with it; anyone else's is untouched.
+        if let tauri::RunEvent::Exit = event {
+            echo_server::stop();
+        }
+    });
 }

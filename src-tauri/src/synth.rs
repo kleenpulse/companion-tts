@@ -192,9 +192,10 @@ async fn synth_fish(
     Ok(bytes.to_vec())
 }
 
-/// Cloud providers speak reqwest on the async runtime; locals block, so they
-/// run under spawn_blocking. Auth breaker trips only ever come from Cloud —
-/// locals have no key to reject.
+/// Cloud providers are remote APIs behind a key. Locals run on this machine
+/// and are keyless: piper and windows block, so they run under
+/// spawn_blocking; echo is an HTTP call to a server on loopback. Auth
+/// breaker trips only ever come from Cloud — locals have no key to reject.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ProviderKind {
     Cloud,
@@ -207,6 +208,8 @@ struct EligibilityCtx {
     has_elevenlabs_key: bool,
     has_mistral_key: bool,
     has_fish_key: bool,
+    /// "Configured" for echo = its local speech server answers.
+    echo_ready: bool,
     /// "Configured" for piper = a voice model is downloaded.
     piper_voice_ready: bool,
 }
@@ -216,6 +219,7 @@ fn eligibility_ctx(app: &AppHandle, s: &crate::settings::Settings) -> Eligibilit
         has_elevenlabs_key: !s.keys.elevenlabs.trim().is_empty(),
         has_mistral_key: !s.keys.mistral.trim().is_empty(),
         has_fish_key: !s.keys.fish.trim().is_empty(),
+        echo_ready: crate::echo_tts::ready(),
         piper_voice_ready: crate::piper_tts::voice_ready(app, &s.voices.piper),
     }
 }
@@ -228,7 +232,8 @@ struct Provider {
     /// Counts toward monthly chars (paid-usage proxy) — locals are free.
     billed: bool,
     /// Can this provider synthesize at all right now? Cloud = has a key;
-    /// piper = has a downloaded voice; windows = always.
+    /// echo = its server answers; piper = has a downloaded voice;
+    /// windows = always.
     eligible: fn(&EligibilityCtx) -> bool,
     /// The (model, voice) pair that shapes this provider's audio output — the
     /// cache-key components beyond the text itself. Must change whenever the
@@ -237,7 +242,7 @@ struct Provider {
 }
 
 /// Order = the canonical id list (also the provider_status display order).
-static PROVIDERS: [Provider; 5] = [
+static PROVIDERS: [Provider; 6] = [
     Provider {
         id: "elevenlabs",
         kind: ProviderKind::Cloud,
@@ -273,6 +278,20 @@ static PROVIDERS: [Provider; 5] = [
             (
                 format!("{FISH_MODEL}/{FISH_FORMAT}"),
                 s.voices.fish.clone(),
+            )
+        },
+    },
+    // Ahead of piper: the better neural voice whenever its server is up,
+    // and free to skip when it isn't.
+    Provider {
+        id: "echo",
+        kind: ProviderKind::Local,
+        billed: false,
+        eligible: |ctx| ctx.echo_ready,
+        cache_inputs: |s| {
+            (
+                crate::echo_tts::cache_tag(s.echo_cues),
+                s.voices.echo.clone(),
             )
         },
     },
@@ -337,7 +356,8 @@ pub fn planned_provider(app: &AppHandle, s: &crate::settings::Settings) -> Optio
 /// only when the primary is still in the walk (eligible, breaker closed) yet
 /// keeps failing transiently — each retry burns an attempt (up to the 20s
 /// timeout) on every utterance. A primary that plan() already skips for free
-/// (no key, no piper voice, or auth-tripped) keeps the user's selection; the
+/// (no key, no piper voice, echo server down, or auth-tripped) keeps the
+/// user's selection; the
 /// panel's "speaking:" badge shows the divergence instead of the order being
 /// rewritten behind the user's back.
 fn should_promote(primary_eligible: bool, primary_auth_failed: bool, primary_failures: u32) -> bool {
@@ -395,6 +415,11 @@ async fn dispatch(
             other => unreachable!("unknown cloud provider {other}"),
         },
         ProviderKind::Local => match provider.id {
+            "echo" => {
+                crate::echo_tts::synthesize(app, client, &s.voices.echo, s.echo_cues, text)
+                    .await
+                    .map_err(SynthError::Transient)
+            }
             "piper" => {
                 // Blocks on the piper inference thread — off the async runtime.
                 let t = text.to_string();
@@ -546,8 +571,13 @@ mod tests {
             has_elevenlabs_key: el,
             has_mistral_key: mi,
             has_fish_key: false,
+            echo_ready: false,
             piper_voice_ready: piper,
         }
+    }
+
+    fn ctx_echo(echo: bool) -> EligibilityCtx {
+        EligibilityCtx { echo_ready: echo, ..ctx(false, false, true) }
     }
 
     fn ctx_fish(fish: bool) -> EligibilityCtx {
@@ -567,6 +597,7 @@ mod tests {
         s.voices.elevenlabs = "voice-el".into();
         s.voices.mistral = "voice-mi".into();
         s.voices.fish = "voice-fi".into();
+        s.voices.echo = "am_michael".into();
         s.voices.piper = "en_GB-alba-medium".into();
         s.voices.windows = "win-voice".into();
         s
@@ -670,6 +701,39 @@ mod tests {
     }
 
     #[test]
+    fn echo_walks_only_while_its_server_answers() {
+        let echo = provider_by_id("echo").unwrap();
+        assert!((echo.eligible)(&ctx_echo(true)));
+        assert!(!(echo.eligible)(&ctx_echo(false)));
+        // Keys and a piper voice never stand in for the server.
+        assert!(!(echo.eligible)(&ctx(true, true, true)));
+
+        // Server up: it speaks ahead of piper. Server down: it costs the walk
+        // nothing and piper takes the line.
+        let o = order(&["elevenlabs", "mistral", "fish", "echo", "piper", "windows"]);
+        assert_eq!(
+            ids(&plan(&o, &HashSet::new(), &ctx_echo(true))),
+            ["echo", "piper", "windows"]
+        );
+        assert_eq!(
+            ids(&plan(&o, &HashSet::new(), &ctx_echo(false))),
+            ["piper", "windows"]
+        );
+        assert_eq!(echo.kind, ProviderKind::Local);
+        assert!(!echo.billed);
+    }
+
+    #[test]
+    fn echo_cache_inputs_follow_voice_and_cues() {
+        let mut s = test_settings();
+        let inputs = provider_by_id("echo").unwrap().cache_inputs;
+        assert_eq!(inputs(&s), ("wav/g1.5/cues".to_string(), "am_michael".to_string()));
+        // Cued and plain audio differ for the same text — they must not share a key.
+        s.echo_cues = false;
+        assert_eq!(inputs(&s), ("wav/g1.5/plain".to_string(), "am_michael".to_string()));
+    }
+
+    #[test]
     fn billed_flags_exclude_locals() {
         assert!(provider_by_id("elevenlabs").unwrap().billed);
         assert!(provider_by_id("mistral").unwrap().billed);
@@ -719,7 +783,7 @@ mod tests {
     fn canonical_id_list_is_stable() {
         assert_eq!(
             PROVIDERS.iter().map(|p| p.id).collect::<Vec<_>>(),
-            ["elevenlabs", "mistral", "fish", "piper", "windows"]
+            ["elevenlabs", "mistral", "fish", "echo", "piper", "windows"]
         );
     }
 }

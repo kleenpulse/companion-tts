@@ -29,6 +29,8 @@ pub struct Voices {
     pub windows: String,
     /// Piper voice id (e.g. "en_GB-alba-medium"); empty = none downloaded yet.
     pub piper: String,
+    /// Echo voice id on the local speech server (e.g. "af_heart").
+    pub echo: String,
 }
 
 impl Default for Voices {
@@ -39,6 +41,7 @@ impl Default for Voices {
             fish: String::new(),
             windows: String::new(),
             piper: String::new(),
+            echo: crate::echo_tts::DEFAULT_VOICE.into(),
         }
     }
 }
@@ -150,6 +153,15 @@ pub struct Settings {
     pub visualizer: bool,
     pub visualizer_style: String, // "waves" | "strands"
     pub typewriter: bool,         // feed reveals spoken row in sync with playback
+    /// Echo reads whispers and shouts from the wording (reporting verbs,
+    /// all-caps sentences). Off = one even narration voice.
+    pub echo_cues: bool,
+    /// Command line that starts the Echo speech server. The app runs it at
+    /// launch and stops it on quit (`echo_server.rs`). Blank = the user runs
+    /// the server themselves.
+    pub echo_server_command: String,
+    /// Working folder for that command; blank = inherit the app's.
+    pub echo_server_dir: String,
     pub replay_mode: String,      // "next" | "interrupt" | "interrupt-clear" | "off"
     /// Grace before a permission alert is *spoken*, ms. The ping is always
     /// instant; this only holds the sentence back, so 0 = speak immediately.
@@ -175,6 +187,7 @@ impl Default for Settings {
                 "elevenlabs".into(),
                 "mistral".into(),
                 "fish".into(),
+                "echo".into(),
                 "piper".into(),
                 "windows".into(),
             ],
@@ -186,6 +199,9 @@ impl Default for Settings {
             visualizer: true,
             visualizer_style: "strands".into(),
             typewriter: false,
+            echo_cues: true,
+            echo_server_command: String::new(),
+            echo_server_dir: String::new(),
             replay_mode: "next".into(),
             attention_delay_ms: 1500,
             theme: "dark".into(),
@@ -218,6 +234,8 @@ pub struct SettingsPayload {
     /// Head of the synth walk — the provider the next utterance would use.
     /// None when nothing is eligible (non-Windows with nothing configured).
     pub planned_provider: Option<String>,
+    /// Whether this app is running the Echo speech server, and how it fares.
+    pub echo_server: crate::echo_server::ServerState,
 }
 
 pub struct SettingsState(pub Mutex<Settings>);
@@ -268,6 +286,7 @@ fn read_settings_file(path: &Path) -> Settings {
 pub fn sanitize(settings: &mut Settings) {
     ensure_local_providers(&mut settings.provider_order);
     ensure_fish_provider(&mut settings.provider_order);
+    ensure_echo_provider(&mut settings.provider_order);
     // The UI range is L1..L10 = 0.75..=3.0 (format.ts fabLevelToScale).
     // f64::clamp panics on NaN — guard first.
     if !settings.fab_scale.is_finite() {
@@ -321,6 +340,18 @@ pub fn ensure_fish_provider(order: &mut Vec<String>) {
         .map(|i| i + 1)
         .unwrap_or(order.len());
     order.insert(at, "fish".into());
+}
+
+/// Migration: installs predating Echo gain it directly ahead of piper (the
+/// better neural voice when its server runs). It stays dormant without that
+/// server, so nobody's working voice changes until they start one. Call
+/// after ensure_local_providers — piper is always present by then.
+pub fn ensure_echo_provider(order: &mut Vec<String>) {
+    if order.iter().any(|p| p == "echo") {
+        return;
+    }
+    let at = order.iter().position(|p| p == "piper").unwrap_or(order.len());
+    order.insert(at, "echo".into());
 }
 
 pub fn save(app: &AppHandle, settings: &Settings) {
@@ -559,7 +590,12 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 fn payload_from(app: &AppHandle, settings: &Settings) -> SettingsPayload {
     let (merged_settings, env_keys) = merged(settings);
     let planned_provider = crate::synth::planned_provider(app, &merged_settings);
-    SettingsPayload { settings: merged_settings, env_keys, planned_provider }
+    SettingsPayload {
+        settings: merged_settings,
+        env_keys,
+        planned_provider,
+        echo_server: crate::echo_server::state(),
+    }
 }
 
 #[tauri::command]
@@ -684,9 +720,40 @@ mod tests {
         let raw = r#"{"providerOrder":["mistral","elevenlabs","piper","windows"],"keys":{"elevenlabs":"k"}}"#;
         let mut s: Settings = serde_json::from_str(raw).unwrap();
         sanitize(&mut s);
-        assert_eq!(s.provider_order, ["mistral", "elevenlabs", "fish", "piper", "windows"]);
+        assert_eq!(
+            s.provider_order,
+            ["mistral", "elevenlabs", "fish", "echo", "piper", "windows"]
+        );
         assert_eq!(s.keys.fish, "");
         assert_eq!(s.voices.fish, "");
+    }
+
+    #[test]
+    fn echo_migration_slots_directly_ahead_of_piper() {
+        let mut order: Vec<String> =
+            ["elevenlabs", "mistral", "fish", "piper", "windows"].map(String::from).to_vec();
+        ensure_echo_provider(&mut order);
+        assert_eq!(order, ["elevenlabs", "mistral", "fish", "echo", "piper", "windows"]);
+        // Idempotent, and a hand-placed echo is left where the user put it.
+        ensure_echo_provider(&mut order);
+        assert_eq!(order, ["elevenlabs", "mistral", "fish", "echo", "piper", "windows"]);
+        let mut order: Vec<String> = ["piper", "echo", "windows"].map(String::from).to_vec();
+        ensure_echo_provider(&mut order);
+        assert_eq!(order, ["piper", "echo", "windows"]);
+
+        // Wherever piper sits, echo lands just before it.
+        let mut order: Vec<String> = ["windows", "piper", "elevenlabs"].map(String::from).to_vec();
+        ensure_echo_provider(&mut order);
+        assert_eq!(order, ["windows", "echo", "piper", "elevenlabs"]);
+    }
+
+    #[test]
+    fn old_settings_json_gains_echo_defaults() {
+        let raw = r#"{"voices":{"elevenlabs":"x","piper":"en_GB-alba-medium"},"typewriter":true}"#;
+        let s: Settings = serde_json::from_str(raw).unwrap();
+        assert_eq!(s.voices.echo, "af_heart");
+        assert!(s.echo_cues);
+        assert_eq!(s.voices.piper, "en_GB-alba-medium");
     }
 
     #[test]
@@ -858,6 +925,13 @@ fn breaker_should_reset(prev: &Settings, next: &Settings) -> bool {
         || prev.provider_order != next.provider_order
 }
 
+/// Only an edit to the command or its folder restarts the server — any other
+/// save (volume, theme, a voice pick) must leave a running server alone.
+fn echo_server_changed(prev: &Settings, next: &Settings) -> bool {
+    prev.echo_server_command.trim() != next.echo_server_command.trim()
+        || prev.echo_server_dir.trim() != next.echo_server_dir.trim()
+}
+
 #[tauri::command]
 pub fn set_settings(app: AppHandle, mut settings: Settings) -> Result<SettingsPayload, String> {
     // Never persist a key that only exists because the env supplied it.
@@ -911,6 +985,12 @@ pub fn set_settings(app: AppHandle, mut settings: Settings) -> Result<SettingsPa
     // resurrect a tripped provider — that would announce + fail on every save.
     if breaker_should_reset(&prev, &settings) {
         crate::synth::reset_breaker(&app.state::<crate::synth::SynthState>());
+    }
+    // A new start command takes effect now, not at the next launch. Off this
+    // thread: the sync probes the server before it decides.
+    if echo_server_changed(&prev, &settings) {
+        let app = app.clone();
+        std::thread::spawn(move || crate::echo_server::sync(&app));
     }
 
     let p = payload_from(&app, &settings);

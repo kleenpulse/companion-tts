@@ -10,6 +10,7 @@ export const HEALTH_WINDOW_MS = 30_000;
  *   "all-providers-failed: elevenlabs 429: {...concurrency...}"
  *   "all-providers-failed: mistral network: <reqwest msg>"
  *   "all-providers-failed: elevenlabs 401: {...quota_exceeded...}"
+ *   "all-providers-failed: echo network: <reqwest msg>"
  *   "all-providers-failed: no provider configured"
  */
 export function categorizeSynthError(raw: string): { reason: SynthReason; provider?: ProviderId } {
@@ -20,11 +21,13 @@ export function categorizeSynthError(raw: string): { reason: SynthReason; provid
       ? "mistral"
       : msg.includes("fish")
         ? "fish"
-        : msg.includes("piper")
-          ? "piper"
-          : msg.includes("windows")
-            ? "windows"
-            : undefined;
+        : msg.includes("echo")
+          ? "echo"
+          : msg.includes("piper")
+            ? "piper"
+            : msg.includes("windows")
+              ? "windows"
+              : undefined;
 
   let reason: SynthReason;
   if (msg.includes("no provider configured")) reason = "no API key";

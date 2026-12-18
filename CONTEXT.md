@@ -35,8 +35,8 @@ code should use these names; sharpen or extend this file when a term shifts.
 - **Breaker** — per-provider failure state: `permanently_failed` (cloud auth
   401/403, process lifetime) and consecutive-failure counts driving the
   auto-switch after 3 primary failures. Only that 3-strike case rewrites
-  `provider_order`; an unconfigured or auth-tripped primary is skipped for
-  free by the walk and the panel's "speaking:" badge shows the divergence
+  `provider_order`; an unconfigured or auth-tripped primary (or echo with
+  its speech server down) is skipped for free by the walk and the panel's "speaking:" badge shows the divergence
   instead.
 
 ## Tailing (Rust)

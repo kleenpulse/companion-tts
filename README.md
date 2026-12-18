@@ -25,11 +25,12 @@ boots them, but they are untested on real desktops
 
 ## Features
 
-- **Five TTS providers, automatic fallback — it always has a voice.**
+- **Six TTS providers, automatic fallback — it always has a voice.**
   ElevenLabs (`eleven_flash_v2_5`) → Mistral Voxtral → Fish Audio
-  (`s3-pro-free`) → **Piper neural, fully
+  (`s3-pro-free`) → Echo (optional, through a speech server you run
+  yourself) → **Piper neural, fully
   offline and free** → Windows on-device. Providers auto-switch on repeated
-  failure; the two local providers need no API key.
+  failure; the three local providers need no API key.
 - **Attention alerts.** Claude Code goes silent when it waits on a permission
   prompt. Companion TTS installs a Claude Code Notification hook and speaks up
   when a session is blocked on you — including questions and plan approvals.
@@ -97,7 +98,30 @@ to `settings.json.companion-bak`, and nothing else is touched.
 
 **Does it send my transcripts anywhere?**
 Only the text being spoken goes to the TTS provider you configured. With Piper
-or the Windows voice, nothing leaves your machine at all.
+or the Windows voice, nothing leaves your machine at all. Echo sends the
+text to its speech server, which runs on your own machine.
+
+**How do I use the Echo provider?**
+Nothing for it ships with Companion TTS. It speaks through a neural speech
+server that you run yourself on `http://127.0.0.1:8765` (set the
+`ECHO_TTS_URL` environment variable for another address). The server must
+answer `GET /api/health` with `{"ok": true, "ready": true}`, `GET /api/voices`
+with `{"voices": [{"id", "label"}]}`, and `POST /api/wav` with one WAV file
+for a JSON body of `text`, `voice`, `speed`, `gain` and `cues`. While the
+server answers, Echo speaks ahead of Piper; when it stops, Companion TTS
+falls back to the next provider on its own. A GPU is strongly advised: on a
+CPU, long passages can outlast the 20 second synthesis timeout.
+
+**Can Companion TTS start the Echo server for me?**
+Yes. Under Voice in the panel, put the command that starts your server in
+"Echo server command" (for example `uv run --no-sync english-tts serve`) and
+the folder it should run in under "Echo server folder". The app then starts
+the server when it launches and stops it when it quits. It only ever stops a
+server it started: if one is already answering, the app uses it and leaves it
+running. Until the server has loaded its model the app speaks with the next
+provider, then switches to Echo. If the command fails, the panel says so and
+the server's output is in `echo-server.log` in the app data folder. Leave the
+command empty to run the server yourself.
 
 **Why GPL-3.0?**
 The offline Piper provider compiles in [espeak-ng](https://github.com/espeak-ng/espeak-ng)

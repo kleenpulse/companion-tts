@@ -281,6 +281,18 @@ describe("provider-aware queue limits", () => {
     for (let i = 0; i < 5; i++) h.text("A", `sentence number ${i} here`);
     expect(h.io.synthCalls.length).toBe(4); // cloud default would stop at 2
   });
+
+  it("keeps echo at the default depth and unboosted", async () => {
+    h = await bootHarness();
+
+    h.io.push.synthUsed("echo");
+    // Its server speaks one request at a time — a deeper pipeline would only
+    // queue there against the synth timeout.
+    for (let i = 0; i < 5; i++) h.text("A", `sentence number ${i} here`);
+    expect(h.io.synthCalls.length).toBe(2);
+    // Level is set in the request; a player boost would limit its shouts.
+    expect(h.player.providerBoost).toEqual({ rate: 1, gain: 1 });
+  });
 });
 
 describe("attention grace window", () => {
